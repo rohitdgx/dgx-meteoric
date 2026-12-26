@@ -450,11 +450,15 @@ function videosView() {
       <label class="check"><input type="checkbox" data-filter="month" ${f.month ? 'checked' : ''}> Only ${monthLabel(S.month)}</label>
       <input data-filter="q" type="search" placeholder="Search" value="${esc(f.q || '')}">
     </div>
-    ${groups.length ? groups.map(({ c, vids }) => `
-      <section class="panel client-group">
-        <h2 class="sec"><a href="#/client/${esc(c.id)}">${esc(c.name)}</a> <span>${vids.length} video${vids.length === 1 ? '' : 's'}${tab === 'assigned' ? '' : ` · ${money(S.rates[c.id])} each`}</span></h2>
-        <div class="table-wrap"><table class="table"><thead>${head}</thead><tbody>${vids.map(row).join('')}</tbody></table></div>
-      </section>`).join('') : empty(tab === 'assigned' ? 'No assigned videos match. Check the Unassigned tab.' : 'No unassigned videos match.')}`;
+    ${groups.length > 1 ? `<div class="group-tools"><button class="btn small ghost" data-action="groups-all" data-k="open">Open all</button><button class="btn small ghost" data-action="groups-all" data-k="close">Close all</button></div>` : ''}
+    ${groups.length ? groups.map(({ c, vids }) => { const open = groups.length === 1 || (S.openGroups || {})[`${tab}:${c.id}`];
+      return `
+      <section class="panel client-group ${open ? 'open' : ''}">
+        <button class="group-head" data-action="toggle-group" data-k="${esc(`${tab}:${c.id}`)}" aria-expanded="${open ? 'true' : 'false'}">
+          <span class="arrow">${open ? '▾' : '▸'}</span><b>${esc(c.name)}</b><span class="muted">${vids.length} video${vids.length === 1 ? '' : 's'}${tab === 'assigned' ? '' : ` · ${money(S.rates[c.id])} each`}${tab === 'unassigned' ? ` · ${vids.filter((v) => !(v.raw_links || []).length).length} without raw files` : ''}</span>
+        </button>
+        ${open ? `<div class="table-wrap"><table class="table"><thead>${head}</thead><tbody>${vids.map(row).join('')}</tbody></table></div>` : ''}
+      </section>`; }).join('') : empty(tab === 'assigned' ? 'No assigned videos match. Check the Unassigned tab.' : 'No unassigned videos match.')}`;
 }
 
 // ---------- admin: clients ----------
@@ -756,6 +760,8 @@ document.addEventListener('click', async (e) => {
     case 'release-yes':
       await act(() => api.release(id), 'Back in the pool.').then(async () => { closeModal(); closeDrawer(); await refresh(); }).catch(() => {});
       break;
+    case 'toggle-group': S.openGroups = { ...(S.openGroups || {}), [el.dataset.k]: !(S.openGroups || {})[el.dataset.k] }; render(); break;
+    case 'groups-all': { const tab = (S.filters.videos || {}).tab || 'assigned'; const next = { ...(S.openGroups || {}) }; S.clients.forEach((c) => { next[`${tab}:${c.id}`] = el.dataset.k === 'open'; }); S.openGroups = next; render(); break; }
     case 'videos-tab': S.filters.videos = { ...(S.filters.videos || {}), tab: el.dataset.k }; render(); break;
     case 'client-status': S.filters.clientStatus = el.dataset.k || ''; render(); break;
     case 'settings-edit': S.filters.settingsEdit = { ...(S.filters.settingsEdit || {}), [el.dataset.k]: true }; render(); break;
@@ -857,7 +863,7 @@ setInterval(() => {
 (async function start() {
   try {
     if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-      const { createLive } = await import('./data-supabase.js?v=1798302814');
+      const { createLive } = await import('./data-supabase.js?v=1798303611');
       api = await createLive(cfg);
     } else {
       const { demo } = await import('./data-demo.js');

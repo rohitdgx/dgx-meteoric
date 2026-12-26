@@ -321,3 +321,12 @@ input[type=checkbox] { accent-color: var(--yellow); width: 16px; height: 16px; }
 .admin-edit label { display: grid; gap: 6px; }
 .admin-edit textarea { width: 100%; resize: vertical; }
 p.warn.small { margin: 0 0 8px; }
+
+/* All videos: client boxes open and close */
+.client-group { padding: 0; overflow: hidden; }
+.group-head { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 16px 18px; cursor: pointer; text-align: left; color: var(--text); font-size: 15px; }
+.group-head:hover { background: rgba(255, 199, 0, .05); }
+.group-head .arrow { color: var(--yellow); width: 14px; font-size: 14px; }
+.group-head .muted { font-size: 13px; font-weight: 500; }
+.client-group.open .table-wrap { margin: 0 18px 18px; }
+.group-tools { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: -6px; }
