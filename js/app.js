@@ -488,8 +488,9 @@ function editorsView() {
   return `
     ${header('Editors', 'Every login and its ID. Switch off someone who leaves to keep their invoice, or remove the login completely.')}
     <form class="panel add-editor" data-form="add-editor">
-      <h2 class="sec">Add an editor</h2>
+      <h2 class="sec">Create a login</h2>
       <div class="row">
+        <label>Type<select name="role"><option value="editor" selected>Editor</option><option value="admin">Admin</option></select></label>
         <label>Name<input name="display_name" required placeholder="e.g. Akash"></label>
         <label>Login ID<input name="username" required placeholder="e.g. akash" autocapitalize="none" spellcheck="false"></label>
         <label>Password<input name="password" required minlength="6" placeholder="at least 6 characters"></label>
@@ -720,7 +721,7 @@ document.addEventListener('submit', async (e) => {
     case 'submit': await act(() => api.submit(id, fd.link, fd.note), 'Submitted. The team has your draft.').then(refresh).catch(() => {}); break;
     case 'changes': await act(() => api.review(id, 'changes', fd.notes), 'Sent back to the editor.').then(() => { closeModal(); return refresh(); }).catch(() => {}); break;
     case 'brief': await act(() => api.updateVideo(id, { brief: fd.brief.trim() || null }), 'Brief saved.').then(refresh).catch(() => {}); break;
-    case 'add-editor': await act(() => api.createEditor(fd.username, fd.display_name, fd.password), `Login created for ${fd.display_name}. Share ID “${fd.username.toLowerCase()}” and the password with them.`).then(refresh).catch(() => {}); break;
+    case 'add-editor': await act(() => api.createEditor(fd.username, fd.display_name, fd.password, fd.role), `${fd.role === 'admin' ? 'Admin' : 'Editor'} login created for ${fd.display_name}. Share ID “${fd.username.toLowerCase()}” and the password with them.`).then(refresh).catch(() => {}); break;
     case 'reset-pw': await act(() => api.resetPassword(id, fd.password), 'Password changed.').then(closeModal).catch(() => {}); break;
     case 'settings': {
       const n = (x) => (x === '' ? null : Number(x));

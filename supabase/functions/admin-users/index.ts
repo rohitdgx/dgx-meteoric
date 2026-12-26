@@ -48,7 +48,10 @@ Deno.serve(async (req) => {
       const taken = /already|registered|exists/i.test(error.message);
       return json({ error: taken ? "That ID is already taken." : error.message }, 400);
     }
-    return json({ ok: true, id: data.user?.id });
+    // The new-user trigger makes a profile; set the role the admin picked.
+    const role = body.role === "admin" ? "admin" : "editor";
+    if (data.user?.id) await sb.from("profiles").update({ role }).eq("id", data.user.id);
+    return json({ ok: true, id: data.user?.id, role });
   }
 
   if (body.action === "reset_password") {

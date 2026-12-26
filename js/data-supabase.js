@@ -62,7 +62,7 @@ export async function createLive(cfg) {
       else must(await sb.from('client_rates').upsert({ client_id: clientId, budget: Number(budget), updated_at: new Date().toISOString() }));
     },
     async paidImports() {
-      const { data, error } = await sb.from('pending_imports').select('client_id, n').eq('client_paid', true).eq('done', false);
+      const { data, error } = await sb.from('pending_imports').select('client_id, n').eq('client_paid', true);
       return error ? [] : data || [];
     },
     async videos() { return must(await sb.from('videos').select('*').order('post_date', { ascending: true }).limit(5000)); },
@@ -84,7 +84,7 @@ export async function createLive(cfg) {
       must(await sb.from('videos').update(allowed).eq('id', videoId));
     },
     async editors() { return must(await sb.from('profiles').select('*').order('display_name')); },
-    async createEditor(username, display_name, password) { return fn('admin-users', { action: 'create', username, display_name, password }); },
+    async createEditor(username, display_name, password, role) { return fn('admin-users', { action: 'create', username, display_name, password, role: role === 'admin' ? 'admin' : 'editor' }); },
     async resetPassword(userId, password) { return fn('admin-users', { action: 'reset_password', user_id: userId, password }); },
     async setActive(userId, active) { return fn('admin-users', { action: 'set_active', user_id: userId, active }); },
     async deleteEditor(userId) { return fn('admin-users', { action: 'delete', user_id: userId }); },
