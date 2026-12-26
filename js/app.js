@@ -52,7 +52,8 @@ const workStatus = (v) => {
 const vLabel = (v) => `V${v.n ?? '?'}`;
 const cleanTitle = (t) => String(t || '').replace(/^V\d+\s+/, '');
 
-const basePay = (a) => (a.pay != null ? Number(a.pay) : S.settings.editor_pay != null ? Number(S.settings.editor_pay) : null);
+const editorRate = (editorId, clientId) => { const r = (S.editorRates || []).find((x) => x.editor_id === editorId && x.client_id === clientId); return r ? Number(r.pay) : null; };
+const basePay = (a) => { if (a.pay != null) return Number(a.pay); const r = a.editor_id ? editorRate(a.editor_id, videoById(a.video_id)?.client_id) : null; if (r != null) return r; return S.settings.editor_pay != null ? Number(S.settings.editor_pay) : null; };
 const lateCut = (a) => { const b = basePay(a); return a.late && b != null ? b * (Number(S.settings.late_cut_pct || 0) / 100) : 0; };
 const finalPay = (a) => { const b = basePay(a); return b == null ? null : b - lateCut(a); };
 const monthOf = (a) => (videoById(a.video_id)?.post_date || a.claimed_at || '').slice(0, 7);
@@ -106,8 +107,8 @@ async function loadAll() {
   const [settings, clients, videos, assignments, pool] = await Promise.all([api.settings(), api.clients(), api.videos(), api.assignments(), api.pool()]);
   Object.assign(S, { settings, clients, videos, assignments, pool });
   if (isAdmin()) {
-    const [rates, editors, paid] = await Promise.all([api.rates(), api.editors(), api.paidImports ? api.paidImports() : []]);
-    S.rates = rates; S.editors = editors;
+    const [rates, editors, paid, editorRates] = await Promise.all([api.rates(), api.editors(), api.paidImports ? api.paidImports() : [], api.editorRates ? api.editorRates() : []]);
+    S.rates = rates; S.editors = editors; S.editorRates = editorRates;
     // Sheet videos the client already paid for, waiting for their editor's login to exist.
     S.paidKeys = new Set((paid || []).map((p) => `${p.client_id}#${p.n}`));
   }
@@ -519,7 +520,27 @@ function editorView(id) {
       <div class="kpi"><span>On time</span><b>${r.onTimePct == null ? '—' : r.onTimePct + '%'}</b><small>first drafts within ${S.settings.claim_hours || 24}h</small></div>
       <div class="kpi hl"><span>All time pay</span><b>${money(r.earn)}</b></div>
     </div>
+    ${payPanel(e)}
     ${mine.length ? `<div class="grid">${mine.sort((a, b) => new Date(b.claimed_at) - new Date(a.claimed_at)).map(workCard).join('')}</div>` : empty('No videos yet.')}`;
+}
+
+function payPanel(e) {
+  const clients = S.clients.filter((c) => !c.archived);
+  const mineRates = (S.editorRates || []).filter((x) => x.editor_id === e.id);
+  const def = S.settings.editor_pay;
+  return `
+    <section class="panel">
+      <h2 class="sec">Pay per client <span>${def == null ? 'no default pay set' : `default ${money(def)} per video`}</span></h2>
+      <form class="row" data-form="editor-rate" data-id="${esc(e.id)}">
+        <label>Client<select name="client_id" required><option value="">Pick a client</option>${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
+        <label>Pay per video (₹)<input name="pay" type="number" min="0" step="1" required placeholder="e.g. 700"></label>
+        <button class="btn primary" type="submit">Save pay</button>
+      </form>
+      ${mineRates.length ? `<table class="table"><thead><tr><th>Client</th><th class="r">Pay per video</th><th></th></tr></thead><tbody>
+        ${mineRates.map((x) => `<tr><td>${esc(S.clients.find((c) => c.id === x.client_id)?.name || x.client_id)}</td><td class="r"><b>${money(x.pay)}</b></td><td class="r"><button class="btn small ghost danger" data-action="clear-rate" data-id="${esc(e.id)}" data-client="${esc(x.client_id)}">Remove</button></td></tr>`).join('')}
+      </tbody></table>` : `<p class="muted small">No client pay set. ${def == null ? 'Set it here, or a default in Settings.' : `Every client uses the default ${money(def)}.`}</p>`}
+      <p class="muted small">Saving also updates this editor's unpaid videos for that client. Clients not listed use the default.</p>
+    </section>`;
 }
 
 // ---------- admin: invoices ----------
@@ -543,7 +564,7 @@ function settingsView() {
     <form class="panel" data-form="settings">
       <h2 class="sec">Editor pay and rules</h2>
       <div class="row">
-        <label>Editor pay per video (₹)<input name="editor_pay" type="number" min="0" step="1" value="${s.editor_pay ?? ''}" placeholder="Not set yet"></label>
+        <label>Default editor pay per video (₹)<input name="editor_pay" type="number" min="0" step="1" value="${s.editor_pay ?? ''}" placeholder="Not set yet"></label>
         <label>Late cut (%)<input name="late_cut_pct" type="number" min="0" max="100" value="${s.late_cut_pct ?? 10}"></label>
         <label>Hours for first draft<input name="claim_hours" type="number" min="1" value="${s.claim_hours ?? 24}"></label>
         <label>Hours for changes<input name="revision_hours" type="number" min="1" value="${s.revision_hours ?? 24}"></label>
@@ -674,6 +695,7 @@ document.addEventListener('click', async (e) => {
     case 'release-yes':
       await act(() => api.release(id), 'Back in the pool.').then(async () => { closeModal(); closeDrawer(); await refresh(); }).catch(() => {});
       break;
+    case 'clear-rate': await act(() => api.setEditorRate(id, el.dataset.client, null), 'Pay removed. That client uses the default now.').then(refresh).catch(() => {}); break;
     case 'in-pool': await act(() => api.updateVideo(id, { in_pool: el.checked }), el.checked ? 'Shown in pool.' : 'Hidden from pool.').then(refresh).catch(() => {}); break;
     case 'copy-script': { const v = videoById(id); try { await navigator.clipboard.writeText(v.script || ''); toast('Script copied.'); } catch { toast('Copy not allowed here', 'err'); } break; }
     case 'reset-pw':
@@ -722,6 +744,7 @@ document.addEventListener('submit', async (e) => {
     case 'changes': await act(() => api.review(id, 'changes', fd.notes), 'Sent back to the editor.').then(() => { closeModal(); return refresh(); }).catch(() => {}); break;
     case 'brief': await act(() => api.updateVideo(id, { brief: fd.brief.trim() || null }), 'Brief saved.').then(refresh).catch(() => {}); break;
     case 'add-editor': await act(() => api.createEditor(fd.username, fd.display_name, fd.password, fd.role), `${fd.role === 'admin' ? 'Admin' : 'Editor'} login created for ${fd.display_name}. Share ID “${fd.username.toLowerCase()}” and the password with them.`).then(refresh).catch(() => {}); break;
+    case 'editor-rate': await act(() => api.setEditorRate(id, fd.client_id, Number(fd.pay)), 'Pay saved.').then(refresh).catch(() => {}); break;
     case 'reset-pw': await act(() => api.resetPassword(id, fd.password), 'Password changed.').then(closeModal).catch(() => {}); break;
     case 'settings': {
       const n = (x) => (x === '' ? null : Number(x));
@@ -760,7 +783,7 @@ setInterval(() => {
 (async function start() {
   try {
     if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-      const { createLive } = await import('./data-supabase.js?v=1798301203');
+      const { createLive } = await import('./data-supabase.js?v=1798301364');
       api = await createLive(cfg);
     } else {
       const { demo } = await import('./data-demo.js');

@@ -61,6 +61,15 @@ export async function createLive(cfg) {
       if (budget === null || budget === '') must(await sb.from('client_rates').delete().eq('client_id', clientId));
       else must(await sb.from('client_rates').upsert({ client_id: clientId, budget: Number(budget), updated_at: new Date().toISOString() }));
     },
+    async editorRates() {
+      const { data, error } = await sb.from('editor_rates').select('editor_id, client_id, pay');
+      return error ? [] : data || [];
+    },
+    async setEditorRate(editorId, clientId, pay) {
+      if (!clientId) throw new Error('Pick a client.');
+      if (pay != null && !(pay >= 0)) throw new Error('Enter the pay in rupees.');
+      return must(await sb.rpc('set_editor_rate', { p_editor: editorId, p_client: clientId, p_pay: pay }));
+    },
     async paidImports() {
       const { data, error } = await sb.from('pending_imports').select('client_id, n').eq('client_paid', true);
       return error ? [] : data || [];
