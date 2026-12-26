@@ -863,7 +863,7 @@ setInterval(() => {
 (async function start() {
   try {
     if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-      const { createLive } = await import('./data-supabase.js?v=1798303611');
+      const { createLive } = await import('./data-supabase.js?v=1798303647');
       api = await createLive(cfg);
     } else {
       const { demo } = await import('./data-demo.js');

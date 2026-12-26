@@ -312,7 +312,10 @@ input[type=checkbox] { accent-color: var(--yellow); width: 16px; height: 16px; }
 .chip-btn { background: none; border: 1px solid transparent; border-radius: 999px; padding: 2px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .chip-btn small { padding-right: 6px; font-size: 12px; }
 .chip-btn:hover { border-color: var(--line); }
-.chip-btn.on { border-color: var(--yellow); }
+.chip-btn.on { border-color: transparent; }
+.chip-btn.on .chip { border-color: currentColor; box-shadow: 0 0 0 1px currentColor; }
+.chip-btn.on small { color: var(--text); font-weight: 600; }
+.chip-btn .chip:not([class*="st-"]) { color: var(--text); background: #1c222c; }
 
 /* Drawer: admin adds raw files / script */
 .admin-edit { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
