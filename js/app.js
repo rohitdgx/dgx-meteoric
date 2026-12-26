@@ -155,6 +155,9 @@ function render() {
 }
 
 function loginView() {
+  let lastId = '';
+  try { lastId = new URLSearchParams(location.search).get('id') || localStorage.getItem('dgx-last-id') || ''; } catch (e) {}
+  lastId = lastId.toLowerCase().replace(/[^a-z0-9._-]/g, '');
   return `
   ${api.mode === 'demo' ? `<div class="demo-bar">Preview mode. Log in as <b>rohit</b> (admin) or <b>akash</b> (editor) with password <b>demo</b>.</div>` : ''}
   <div class="login">
@@ -162,7 +165,7 @@ function loginView() {
       ${LOGO}
       <h1>DGX <i>||</i> Meteoric Boost</h1>
       <p class="muted">Log in with the ID and password your admin gave you.</p>
-      <label>ID<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" placeholder="e.g. akash"></label>
+      <label>ID<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" placeholder="e.g. akash" value="${lastId}"></label>
       <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
       <button class="btn primary wide" type="submit">Log in</button>
       <p class="err" id="login-err"></p>
@@ -696,7 +699,7 @@ document.addEventListener('submit', async (e) => {
   switch (form.dataset.form) {
     case 'login': {
       const err = $('#login-err'); err.textContent = '';
-      try { await api.signIn(fd.username, fd.password); await loadAll(); location.hash = ''; render(); }
+      try { await api.signIn(fd.username, fd.password); try { localStorage.setItem('dgx-last-id', String(fd.username).trim().toLowerCase()); } catch (e) {} await loadAll(); location.hash = ''; render(); }
       catch (x) { err.textContent = x.message; }
       break;
     }
