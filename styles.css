@@ -289,3 +289,12 @@ input[type=checkbox] { accent-color: var(--yellow); width: 16px; height: 16px; }
   .inv-total .grand b, .kpi.hl b { color: #111 !important; }
   .notes { display: none; }
 }
+
+/* Settings: saved values shown as text, Edit opens the form */
+.sec-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.sec-row .sec { margin: 0; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 10px 0 4px; }
+.facts > div { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.facts dt { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.facts dd { margin: 0; font-size: 17px; font-weight: 600; }
+.row-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

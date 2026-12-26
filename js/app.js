@@ -121,7 +121,7 @@ const LOGO = `<svg viewBox="0 0 100 100" class="logo" aria-hidden="true"><circle
 function navItems() {
   const review = S.assignments.filter((a) => a.status === 'submitted').length;
   if (isAdmin()) return [
-    ['dashboard', 'Dashboard'], ['review', 'Review', review], ['pool', 'Topic pool', S.pool.length], ['videos', 'All videos'],
+    ['dashboard', 'Dashboard'], ['review', 'Review', review], ['videos', 'All videos'],
     ['clients', 'Clients'], ['editors', 'Editors'], ['invoices', 'Invoices'], ['settings', 'Settings'],
   ];
   const mine = S.assignments.filter((a) => ['claimed', 'changes'].includes(a.status)).length;
@@ -531,11 +531,11 @@ function payPanel(e) {
   return `
     <section class="panel">
       <h2 class="sec">Pay per client <span>${def == null ? 'no default pay set' : `default ${money(def)} per video`}</span></h2>
-      <form class="row" data-form="editor-rate" data-id="${esc(e.id)}">
+      <form class="add-editor" data-form="editor-rate" data-id="${esc(e.id)}"><div class="row">
         <label>Client<select name="client_id" required><option value="">Pick a client</option>${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
         <label>Pay per video (₹)<input name="pay" type="number" min="0" step="1" required placeholder="e.g. 700"></label>
         <button class="btn primary" type="submit">Save pay</button>
-      </form>
+      </div></form>
       ${mineRates.length ? `<table class="table"><thead><tr><th>Client</th><th class="r">Pay per video</th><th></th></tr></thead><tbody>
         ${mineRates.map((x) => `<tr><td>${esc(S.clients.find((c) => c.id === x.client_id)?.name || x.client_id)}</td><td class="r"><b>${money(x.pay)}</b></td><td class="r"><button class="btn small ghost danger" data-action="clear-rate" data-id="${esc(e.id)}" data-client="${esc(x.client_id)}">Remove</button></td></tr>`).join('')}
       </tbody></table>` : `<p class="muted small">No client pay set. ${def == null ? 'Set it here, or a default in Settings.' : `Every client uses the default ${money(def)}.`}</p>`}
@@ -559,9 +559,28 @@ function invoicesView() {
 // ---------- admin: settings ----------
 function settingsView() {
   const s = S.settings;
+  const editing = S.filters.settingsEdit || {};
+  const fmtN = (n, unit = '') => (n == null || n === '' ? '<span class="muted">Not set</span>' : `${esc(String(n))}${unit}`);
+  const rulesView = `
+    <section class="panel">
+      <div class="sec-row"><h2 class="sec">Editor pay and rules</h2><button class="btn small" data-action="settings-edit" data-k="rules">Edit</button></div>
+      <dl class="facts">
+        <div><dt>Default editor pay per video</dt><dd>${s.editor_pay == null ? '<span class="muted">Not set</span>' : money(s.editor_pay)}</dd></div>
+        <div><dt>Late cut</dt><dd>${fmtN(s.late_cut_pct ?? 10, '%')}</dd></div>
+        <div><dt>Hours for first draft</dt><dd>${fmtN(s.claim_hours ?? 24, ' hours')}</dd></div>
+        <div><dt>Hours for changes</dt><dd>${fmtN(s.revision_hours ?? 24, ' hours')}</dd></div>
+      </dl>
+      <p class="muted small">Pay per editor per client is set on each editor's page. Clients without one use this default.</p>
+    </section>`;
+  const clients = S.clients.filter((c) => !c.archived);
+  const ratesView = `
+    <section class="panel">
+      <div class="sec-row"><h2 class="sec">Client budget per video <span>admins only</span></h2><button class="btn small" data-action="settings-edit" data-k="rates">Edit</button></div>
+      <dl class="facts">${clients.map((c) => `<div><dt>${esc(c.name)}</dt><dd>${S.rates[c.id] == null ? '<span class="muted">Not set</span>' : money(S.rates[c.id])}</dd></div>`).join('')}</dl>
+    </section>`;
   return `
     ${header('Settings', 'Rates and rules. Changes apply to new claims right away.')}
-    <form class="panel" data-form="settings">
+    ${editing.rules ? `<form class="panel" data-form="settings">
       <h2 class="sec">Editor pay and rules</h2>
       <div class="row">
         <label>Default editor pay per video (₹)<input name="editor_pay" type="number" min="0" step="1" value="${s.editor_pay ?? ''}" placeholder="Not set yet"></label>
@@ -570,13 +589,13 @@ function settingsView() {
         <label>Hours for changes<input name="revision_hours" type="number" min="1" value="${s.revision_hours ?? 24}"></label>
       </div>
       <p class="muted small">Pay is locked when an editor claims a video, so changing it later doesn't change videos already claimed.</p>
-      <button class="btn primary" type="submit">Save</button>
-    </form>
-    <form class="panel" data-form="rates">
+      <div class="row-actions"><button class="btn primary" type="submit">Save</button><button class="btn ghost" type="button" data-action="settings-cancel" data-k="rules">Cancel</button></div>
+    </form>` : rulesView}
+    ${editing.rates ? `<form class="panel" data-form="rates">
       <h2 class="sec">Client budget per video <span>admins only</span></h2>
       <div class="rates">${S.clients.filter((c) => !c.archived).map((c) => `<label><span>${esc(c.name)}</span><input name="${esc(c.id)}" type="number" min="0" step="1" value="${S.rates[c.id] ?? ''}" placeholder="Not set"></label>`).join('')}</div>
-      <button class="btn primary" type="submit">Save budgets</button>
-    </form>
+      <div class="row-actions"><button class="btn primary" type="submit">Save budgets</button><button class="btn ghost" type="button" data-action="settings-cancel" data-k="rates">Cancel</button></div>
+    </form>` : ratesView}
     <section class="panel">
       <h2 class="sec">Meteoric portal sync</h2>
       <p class="muted">Clients, videos, scripts and raw files come from the portal. Last sync: <b>${s.last_sync ? esc(fmtDateTime(s.last_sync)) : 'never'}</b>.</p>
@@ -695,6 +714,8 @@ document.addEventListener('click', async (e) => {
     case 'release-yes':
       await act(() => api.release(id), 'Back in the pool.').then(async () => { closeModal(); closeDrawer(); await refresh(); }).catch(() => {});
       break;
+    case 'settings-edit': S.filters.settingsEdit = { ...(S.filters.settingsEdit || {}), [el.dataset.k]: true }; render(); break;
+    case 'settings-cancel': S.filters.settingsEdit = { ...(S.filters.settingsEdit || {}), [el.dataset.k]: false }; render(); break;
     case 'clear-rate': await act(() => api.setEditorRate(id, el.dataset.client, null), 'Pay removed. That client uses the default now.').then(refresh).catch(() => {}); break;
     case 'in-pool': await act(() => api.updateVideo(id, { in_pool: el.checked }), el.checked ? 'Shown in pool.' : 'Hidden from pool.').then(refresh).catch(() => {}); break;
     case 'copy-script': { const v = videoById(id); try { await navigator.clipboard.writeText(v.script || ''); toast('Script copied.'); } catch { toast('Copy not allowed here', 'err'); } break; }
@@ -748,10 +769,10 @@ document.addEventListener('submit', async (e) => {
     case 'reset-pw': await act(() => api.resetPassword(id, fd.password), 'Password changed.').then(closeModal).catch(() => {}); break;
     case 'settings': {
       const n = (x) => (x === '' ? null : Number(x));
-      await act(() => api.saveSettings({ editor_pay: n(fd.editor_pay), late_cut_pct: n(fd.late_cut_pct) ?? 10, claim_hours: n(fd.claim_hours) ?? 24, revision_hours: n(fd.revision_hours) ?? 24 }), 'Settings saved.').then(refresh).catch(() => {});
+      await act(() => api.saveSettings({ editor_pay: n(fd.editor_pay), late_cut_pct: n(fd.late_cut_pct) ?? 10, claim_hours: n(fd.claim_hours) ?? 24, revision_hours: n(fd.revision_hours) ?? 24 }), 'Settings saved.').then(() => { S.filters.settingsEdit = { ...(S.filters.settingsEdit || {}), rules: false }; return refresh(); }).catch(() => {});
       break;
     }
-    case 'rates': await act(async () => { for (const [cid, val] of Object.entries(fd)) { if ((S.rates[cid] ?? '') !== (val === '' ? '' : Number(val))) await api.saveRate(cid, val === '' ? null : Number(val)); } }, 'Budgets saved.').then(refresh).catch(() => {}); break;
+    case 'rates': await act(async () => { for (const [cid, val] of Object.entries(fd)) { if ((S.rates[cid] ?? '') !== (val === '' ? '' : Number(val))) await api.saveRate(cid, val === '' ? null : Number(val)); } }, 'Budgets saved.').then(() => { S.filters.settingsEdit = { ...(S.filters.settingsEdit || {}), rates: false }; return refresh(); }).catch(() => {}); break;
   }
 });
 
@@ -783,7 +804,7 @@ setInterval(() => {
 (async function start() {
   try {
     if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-      const { createLive } = await import('./data-supabase.js?v=1798301364');
+      const { createLive } = await import('./data-supabase.js?v=1798302218');
       api = await createLive(cfg);
     } else {
       const { demo } = await import('./data-demo.js');
