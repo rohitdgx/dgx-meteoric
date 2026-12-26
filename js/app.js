@@ -101,11 +101,17 @@ async function act(fn, okMsg) {
 }
 
 // ---------- data ----------
+// Admins can add a script or raw files when the portal has none. Those sit in their own columns,
+// so a portal sync never wipes them; here they are merged into what everyone sees.
+function withExtras(v) {
+  const extra = Array.isArray(v.extra_raw_links) ? v.extra_raw_links : [];
+  return { ...v, portal_script: v.script, portal_raw_links: v.raw_links || [], raw_links: [...(v.raw_links || []), ...extra], script: v.script_override || v.script };
+}
 async function loadAll() {
   S.me = await api.me();
   if (!S.me) return;
   const [settings, clients, videos, assignments, pool] = await Promise.all([api.settings(), api.clients(), api.videos(), api.assignments(), api.pool()]);
-  Object.assign(S, { settings, clients, videos, assignments, pool });
+  Object.assign(S, { settings, clients, videos: videos.map(withExtras), assignments, pool: pool.map(withExtras) });
   if (isAdmin()) {
     const [rates, editors, paid, editorRates] = await Promise.all([api.rates(), api.editors(), api.paidImports ? api.paidImports() : [], api.editorRates ? api.editorRates() : []]);
     S.rates = rates; S.editors = editors; S.editorRates = editorRates;
@@ -404,27 +410,51 @@ function reviewView() {
 // ---------- admin: all videos ----------
 function videosView() {
   const f = S.filters.videos || {};
-  let list = S.videos.filter((v) => v.portal_status !== 'arch');
-  if (f.client) list = list.filter((v) => v.client_id === f.client);
-  if (f.status === 'overdue') list = list.filter((v) => { const a = assignmentFor(v.id); return a && isOverdue(a); });
-  else if (f.status) list = list.filter((v) => workStatus(v) === f.status);
-  if (f.editor) list = list.filter((v) => assignmentFor(v.id)?.editor_id === f.editor);
-  if (f.month) list = list.filter((v) => (v.post_date || '').startsWith(S.month));
-  if (f.q) { const q = f.q.toLowerCase(); list = list.filter((v) => v.title.toLowerCase().includes(q)); }
+  const tab = f.tab || 'assigned';
+  let base = S.videos.filter((v) => v.portal_status !== 'arch');
+  if (f.client) base = base.filter((v) => v.client_id === f.client);
+  if (f.month) base = base.filter((v) => (v.post_date || '').startsWith(S.month));
+  if (f.q) { const q = f.q.toLowerCase(); base = base.filter((v) => v.title.toLowerCase().includes(q)); }
+  const assigned = base.filter((v) => assignmentFor(v.id));
+  const unassigned = base.filter((v) => !assignmentFor(v.id) && v.portal_status !== 'posted');
+  let list = tab === 'unassigned' ? unassigned : assigned;
+  if (tab === 'assigned') {
+    if (f.status === 'overdue') list = list.filter((v) => isOverdue(assignmentFor(v.id)));
+    else if (f.status) list = list.filter((v) => workStatus(v) === f.status);
+    if (f.editor) list = list.filter((v) => assignmentFor(v.id)?.editor_id === f.editor);
+  } else if (f.raw === 'yes') list = list.filter((v) => (v.raw_links || []).length);
+  else if (f.raw === 'no') list = list.filter((v) => !(v.raw_links || []).length);
   list = list.slice().sort((a, b) => (a.post_date || '9').localeCompare(b.post_date || '9'));
+  const groups = S.clients.filter((c) => list.some((v) => v.client_id === c.id)).map((c) => ({ c, vids: list.filter((v) => v.client_id === c.id) }));
+  const row = (v) => {
+    const a = assignmentFor(v.id); const tl = a && ['claimed', 'changes'].includes(a.status) ? timeLeft(a.due_at) : null; const raws = (v.raw_links || []).length;
+    return tab === 'assigned'
+      ? `<tr class="click" data-action="open-video" data-id="${esc(v.id)}"><td class="nowrap">${esc(fmtDate(v.post_date))}</td><td>${vLabel(v)} ${esc(cleanTitle(v.title))}</td><td class="nowrap">${esc(a.editor_name)}</td><td>${chip(workStatus(v))}</td><td>${tl ? `<span class="timer ${tl.late ? 'late' : tl.urgent ? 'urgent' : ''}" data-due="${esc(a.due_at)}">${esc(tl.text)}</span>` : ''}</td></tr>`
+      : `<tr class="click" data-action="open-video" data-id="${esc(v.id)}"><td class="nowrap">${esc(fmtDate(v.post_date))}</td><td>${vLabel(v)} ${esc(cleanTitle(v.title))}</td><td class="muted nowrap">${esc(PORTAL[v.portal_status] || v.portal_status || '')}</td><td class="nowrap ${raws ? '' : 'warn'}">${raws ? `📁 ${raws}` : 'No raw files'}</td><td class="nowrap">${v.script ? '📝 Ready' : '<span class="muted">No script</span>'}</td><td class="r"><button class="btn small" data-action="open-video" data-id="${esc(v.id)}">${raws ? 'Assign' : 'Add files & assign'}</button></td></tr>`;
+  };
+  const head = tab === 'assigned'
+    ? '<tr><th>Posting</th><th>Video</th><th>Editor</th><th>Status</th><th>Due</th></tr>'
+    : '<tr><th>Posting</th><th>Video</th><th>Portal</th><th>Raw files</th><th>Script</th><th></th></tr>';
   return `
-    ${header('All videos', `${list.length} videos`, monthPicker())}
+    ${header('All videos', `${list.length} ${tab === 'assigned' ? 'assigned' : 'unassigned'} videos`, monthPicker())}
+    <div class="seg">
+      <button class="${tab === 'assigned' ? 'on' : ''}" data-action="videos-tab" data-k="assigned">Assigned <b>${assigned.length}</b></button>
+      <button class="${tab === 'unassigned' ? 'on' : ''}" data-action="videos-tab" data-k="unassigned">Unassigned <b>${unassigned.length}</b></button>
+    </div>
     <div class="filters" data-scope="videos">
-      <select data-filter="client"><option value="">All clients</option>${S.clients.map((c) => `<option value="${esc(c.id)}" ${f.client === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-      <select data-filter="status"><option value="">Any status</option>${[...Object.keys(STATUS), 'overdue'].map((k) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${k === 'overdue' ? 'Overdue' : STATUS[k][0]}</option>`).join('')}</select>
-      <select data-filter="editor"><option value="">Any editor</option>${S.editors.filter((e) => e.role === 'editor').map((e) => `<option value="${esc(e.id)}" ${f.editor === e.id ? 'selected' : ''}>${esc(e.display_name)}</option>`).join('')}</select>
+      <select data-filter="client"><option value="">All clients</option>${S.clients.filter((c) => !c.archived).map((c) => `<option value="${esc(c.id)}" ${f.client === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      ${tab === 'assigned' ? `
+      <select data-filter="status"><option value="">Any status</option>${['claimed', 'submitted', 'with_client', 'changes', 'approved', 'overdue'].map((k) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${k === 'overdue' ? 'Overdue' : STATUS[k][0]}</option>`).join('')}</select>
+      <select data-filter="editor"><option value="">Any editor</option>${S.editors.filter((e) => e.role === 'editor').map((e) => `<option value="${esc(e.id)}" ${f.editor === e.id ? 'selected' : ''}>${esc(e.display_name)}</option>`).join('')}</select>` : `
+      <select data-filter="raw"><option value="">Raw files: any</option><option value="yes" ${f.raw === 'yes' ? 'selected' : ''}>Raw files ready</option><option value="no" ${f.raw === 'no' ? 'selected' : ''}>No raw files</option></select>`}
       <label class="check"><input type="checkbox" data-filter="month" ${f.month ? 'checked' : ''}> Only ${monthLabel(S.month)}</label>
       <input data-filter="q" type="search" placeholder="Search" value="${esc(f.q || '')}">
     </div>
-    ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Posting</th><th>Client</th><th>Video</th><th>Portal</th><th>Editor</th><th>Status</th><th>Due</th></tr></thead><tbody>
-      ${list.map((v) => { const a = assignmentFor(v.id); const tl = a && ['claimed', 'changes'].includes(a.status) ? timeLeft(a.due_at) : null;
-        return `<tr class="click" data-action="open-video" data-id="${esc(v.id)}"><td>${esc(fmtDate(v.post_date))}</td><td>${esc(shortClient(v.client_id))}</td><td>${vLabel(v)} ${esc(cleanTitle(v.title))}</td><td class="muted">${esc(PORTAL[v.portal_status] || v.portal_status || '')}</td><td>${a ? esc(a.editor_name) : '<span class="muted">—</span>'}</td><td>${chip(workStatus(v))}</td><td>${tl ? `<span class="timer ${tl.late ? 'late' : tl.urgent ? 'urgent' : ''}" data-due="${esc(a.due_at)}">${esc(tl.text)}</span>` : ''}</td></tr>`; }).join('')}
-    </tbody></table></div>` : empty('No videos match.')}`;
+    ${groups.length ? groups.map(({ c, vids }) => `
+      <section class="panel client-group">
+        <h2 class="sec"><a href="#/client/${esc(c.id)}">${esc(c.name)}</a> <span>${vids.length} video${vids.length === 1 ? '' : 's'}${tab === 'assigned' ? '' : ` · ${money(S.rates[c.id])} each`}</span></h2>
+        <div class="table-wrap"><table class="table"><thead>${head}</thead><tbody>${vids.map(row).join('')}</tbody></table></div>
+      </section>`).join('') : empty(tab === 'assigned' ? 'No assigned videos match. Check the Unassigned tab.' : 'No unassigned videos match.')}`;
 }
 
 // ---------- admin: clients ----------
@@ -463,22 +493,27 @@ function clientView(id) {
   const c = clientById(id);
   if (!c) return empty('Client not found.');
   const vids = S.videos.filter((v) => v.client_id === id && v.portal_status !== 'arch');
-  const monthVids = vids.filter((v) => (v.post_date || '').startsWith(S.month));
+  const cf = S.filters.clientStatus || '';
+  const shown = cf ? vids.filter((v) => workStatus(v) === cf) : vids;
+  const monthVids = shown.filter((v) => (v.post_date || '').startsWith(S.month));
   const st = stats(S.assignments.filter((a) => videoById(a.video_id)?.client_id === id && monthOf(a) === S.month));
   return `
     ${header(esc(c.name), esc(c.handle || ''), monthPicker())}
     <div class="kpis">
       <div class="kpi"><span>Budget per video</span><b>${money(S.rates[id])}</b><small><a href="#/settings">Change in Settings</a></small></div>
-      <div class="kpi"><span>Posts this month</span><b>${monthVids.length}</b><small>${monthVids.filter((v) => workStatus(v) === 'pool').length} still in pool</small></div>
+      <div class="kpi"><span>Posts this month</span><b>${vids.filter((v) => (v.post_date || '').startsWith(S.month)).length}</b><small>${vids.filter((v) => (v.post_date || '').startsWith(S.month) && !assignmentFor(v.id)).length} not assigned yet</small></div>
       <div class="kpi"><span>Income</span><b>${money(st.inc)}</b><small>${st.n} videos in work</small></div>
       <div class="kpi hl"><span>Profit</span><b>${S.settings.editor_pay == null ? '—' : money(st.profit)}</b><small>after editor pay</small></div>
     </div>
-    <div class="legend">${['pool', 'claimed', 'submitted', 'with_client', 'changes', 'approved', 'posted'].map(chip).join('')}</div>
-    ${calendar(vids)}
+    <div class="legend">
+      <button class="chip-btn ${cf ? '' : 'on'}" data-action="client-status" data-k=""><span class="chip">All</span></button>
+      ${['pool', 'hidden', 'claimed', 'submitted', 'with_client', 'changes', 'approved', 'posted'].map((k) => `<button class="chip-btn ${cf === k ? 'on' : ''}" data-action="client-status" data-k="${k}">${chip(k)} <small>${vids.filter((v) => (v.post_date || '').startsWith(S.month) && workStatus(v) === k).length}</small></button>`).join('')}
+    </div>
+    ${calendar(shown)}
     <section class="panel"><h2 class="sec">${monthLabel(S.month)} list</h2>
       ${monthVids.length ? `<table class="table"><thead><tr><th>Posting</th><th>Video</th><th>Editor</th><th>Status</th></tr></thead><tbody>
         ${monthVids.sort((a, b) => a.post_date.localeCompare(b.post_date)).map((v) => { const a = assignmentFor(v.id); return `<tr class="click" data-action="open-video" data-id="${esc(v.id)}"><td>${esc(fmtDate(v.post_date))}</td><td>${vLabel(v)} ${esc(cleanTitle(v.title))}</td><td>${a ? esc(a.editor_name) : '<span class="muted">—</span>'}</td><td>${chip(workStatus(v))}</td></tr>`; }).join('')}
-      </tbody></table>` : empty('No posts this month.')}
+      </tbody></table>` : empty(cf ? 'No videos with this status this month.' : 'No posts this month.')}
     </section>`;
 }
 
@@ -633,7 +668,7 @@ async function openVideo(id) {
     </div>
 
     ${inPool && !isAdmin() ? `<div class="claim-box"><p>First draft due ${S.settings.claim_hours || 24} hours after you claim. Late = ${S.settings.late_cut_pct || 10}% less pay. <b>You can't hand it back once claimed.</b></p>${(v.raw_links || []).length ? `<button class="btn primary wide" data-action="claim" data-id="${esc(id)}">Claim this video</button>` : `<button class="btn wide" disabled>Waiting for footage</button>`}</div>` : ''}
-    ${inPool && isAdmin() ? `<div class="claim-box"><div class="row"><select id="assign-to"><option value="">Assign to an editor…</option>${S.editors.filter((e) => e.active && e.role === 'editor').map((e) => `<option value="${esc(e.id)}">${esc(e.display_name)}</option>`).join('')}</select><button class="btn primary" data-action="assign" data-id="${esc(id)}">Assign</button></div></div>` : ''}
+    ${!a && isAdmin() ? `<div class="claim-box">${(v.raw_links || []).length ? '' : '<p class="warn small">No raw files yet. Add them below before assigning, or assign now and send them yourself.</p>'}<div class="row"><select id="assign-to"><option value="">Assign to an editor…</option>${S.editors.filter((e) => e.active && e.role === 'editor').map((e) => `<option value="${esc(e.id)}">${esc(e.display_name)}</option>`).join('')}</select><button class="btn primary" data-action="assign" data-id="${esc(id)}">Assign</button></div></div>` : ''}
 
     ${a && a.status === 'changes' && a.latest_notes ? `<div class="notes"><b>Changes from client</b><p>${esc(a.latest_notes)}</p></div>` : ''}
     ${mine && ['claimed', 'changes'].includes(a.status) ? `
@@ -657,6 +692,13 @@ async function openVideo(id) {
     <div class="notes calm ask"><b>Editor brief and references</b><p>Ask Rohit or Jashan personally before you start editing. They'll send you the brief and references directly.</p></div>
     ${isAdmin() ? `<label class="check"><input type="checkbox" data-action="in-pool" data-id="${esc(id)}" ${v.in_pool ? 'checked' : ''}> Show this video in the topic pool</label>` : ''}
     <h3 class="dh">Raw files</h3>${linkList(v.raw_links, 'Raw files not uploaded yet.')}
+    ${isAdmin() ? `<details class="admin-edit" ${(v.raw_links || []).length && v.script ? '' : 'open'}><summary>Add script or raw files yourself</summary>
+      <form data-form="video-extra" data-id="${esc(id)}">
+        <label>Raw file links <small class="muted">one link per line (Drive, Dropbox, WeTransfer…)</small><textarea name="raw" rows="3" placeholder="https://drive.google.com/…">${esc((v.extra_raw_links || []).map((l) => l.url).join('\n'))}</textarea></label>
+        <label>Script <small class="muted">${v.portal_script ? 'replaces the portal script for editors' : 'the portal has no script'}</small><textarea name="script" rows="6" placeholder="Paste the script">${esc(v.script_override || '')}</textarea></label>
+        <button class="btn primary" type="submit">Save</button>
+      </form>
+    </details>` : ''}
     ${v.portal_draft && isAdmin() ? `<p class="muted small">Portal draft: <a class="link" href="${esc(safeUrl(v.portal_draft))}" target="_blank" rel="noopener">${esc(v.portal_draft)}</a></p>` : ''}
     <h3 class="dh">Script ${v.script ? `<button class="btn small ghost" data-action="copy-script" data-id="${esc(id)}">Copy</button>` : ''}</h3>
     <div class="pre script">${v.script ? esc(v.script) : '<span class="muted">No script on the portal yet.</span>'}</div>
@@ -714,6 +756,8 @@ document.addEventListener('click', async (e) => {
     case 'release-yes':
       await act(() => api.release(id), 'Back in the pool.').then(async () => { closeModal(); closeDrawer(); await refresh(); }).catch(() => {});
       break;
+    case 'videos-tab': S.filters.videos = { ...(S.filters.videos || {}), tab: el.dataset.k }; render(); break;
+    case 'client-status': S.filters.clientStatus = el.dataset.k || ''; render(); break;
     case 'settings-edit': S.filters.settingsEdit = { ...(S.filters.settingsEdit || {}), [el.dataset.k]: true }; render(); break;
     case 'settings-cancel': S.filters.settingsEdit = { ...(S.filters.settingsEdit || {}), [el.dataset.k]: false }; render(); break;
     case 'clear-rate': await act(() => api.setEditorRate(id, el.dataset.client, null), 'Pay removed. That client uses the default now.').then(refresh).catch(() => {}); break;
@@ -765,6 +809,15 @@ document.addEventListener('submit', async (e) => {
     case 'changes': await act(() => api.review(id, 'changes', fd.notes), 'Sent back to the editor.').then(() => { closeModal(); return refresh(); }).catch(() => {}); break;
     case 'brief': await act(() => api.updateVideo(id, { brief: fd.brief.trim() || null }), 'Brief saved.').then(refresh).catch(() => {}); break;
     case 'add-editor': await act(() => api.createEditor(fd.username, fd.display_name, fd.password, fd.role), `${fd.role === 'admin' ? 'Admin' : 'Editor'} login created for ${fd.display_name}. Share ID “${fd.username.toLowerCase()}” and the password with them.`).then(refresh).catch(() => {}); break;
+    case 'video-extra': {
+      const urls = String(fd.raw || '').split(/\s+/).map((x) => x.trim()).filter(Boolean);
+      const bad = urls.find((u) => !/^https?:\/\/\S+$/i.test(u));
+      if (bad) { toast(`That doesn't look like a link: ${bad}`, 'err'); break; }
+      const links = [...new Set(urls)].map((url) => ({ url, name: 'Added by admin' }));
+      const script = String(fd.script || '').trim();
+      await act(() => api.updateVideo(id, { extra_raw_links: links, script_override: script || null }), 'Saved. Editors see it now.').then(refresh).catch(() => {});
+      break;
+    }
     case 'editor-rate': await act(() => api.setEditorRate(id, fd.client_id, Number(fd.pay)), 'Pay saved.').then(refresh).catch(() => {}); break;
     case 'reset-pw': await act(() => api.resetPassword(id, fd.password), 'Password changed.').then(closeModal).catch(() => {}); break;
     case 'settings': {
@@ -788,7 +841,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeDrawer(); } });
-window.addEventListener('hashchange', () => { closeDrawer(); render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { closeDrawer(); S.filters.clientStatus = ''; render(); window.scrollTo(0, 0); });
 
 // Live countdowns
 setInterval(() => {
@@ -804,7 +857,7 @@ setInterval(() => {
 (async function start() {
   try {
     if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-      const { createLive } = await import('./data-supabase.js?v=1798302218');
+      const { createLive } = await import('./data-supabase.js?v=1798302814');
       api = await createLive(cfg);
     } else {
       const { demo } = await import('./data-demo.js');

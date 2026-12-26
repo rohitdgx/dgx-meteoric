@@ -89,7 +89,7 @@ export async function createLive(cfg) {
     },
     async updateVideo(videoId, patch) {
       const allowed = {};
-      ['brief', 'in_pool'].forEach((k) => { if (k in patch) allowed[k] = patch[k]; });
+      ['brief', 'in_pool', 'extra_raw_links', 'script_override'].forEach((k) => { if (k in patch) allowed[k] = patch[k]; });
       must(await sb.from('videos').update(allowed).eq('id', videoId));
     },
     async editors() { return must(await sb.from('profiles').select('*').order('display_name')); },

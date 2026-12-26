@@ -298,3 +298,26 @@ input[type=checkbox] { accent-color: var(--yellow); width: 16px; height: 16px; }
 .facts dt { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .facts dd { margin: 0; font-size: 17px; font-weight: 600; }
 .row-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+/* All videos: Assigned / Unassigned switch, one panel per client */
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--line); border-radius: 11px; padding: 3px; gap: 3px; margin: 4px 0 12px; }
+.seg button { background: none; border: 0; padding: 8px 14px; border-radius: 8px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.seg button b { margin-left: 6px; font-weight: 700; color: var(--text); opacity: .7; }
+.seg button.on { background: var(--yellow); color: #0b0e13; }
+.seg button.on b { color: #0b0e13; opacity: 1; }
+.client-group .sec a { color: var(--text); text-decoration: none; }
+.client-group .sec a:hover { color: var(--yellow); }
+
+/* Client page: status chips filter the calendar */
+.chip-btn { background: none; border: 1px solid transparent; border-radius: 999px; padding: 2px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.chip-btn small { padding-right: 6px; font-size: 12px; }
+.chip-btn:hover { border-color: var(--line); }
+.chip-btn.on { border-color: var(--yellow); }
+
+/* Drawer: admin adds raw files / script */
+.admin-edit { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.admin-edit summary { cursor: pointer; font-weight: 600; color: var(--yellow); }
+.admin-edit form { display: grid; gap: 10px; margin-top: 10px; }
+.admin-edit label { display: grid; gap: 6px; }
+.admin-edit textarea { width: 100%; resize: vertical; }
+p.warn.small { margin: 0 0 8px; }
