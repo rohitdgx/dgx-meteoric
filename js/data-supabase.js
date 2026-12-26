@@ -61,6 +61,10 @@ export async function createLive(cfg) {
       if (budget === null || budget === '') must(await sb.from('client_rates').delete().eq('client_id', clientId));
       else must(await sb.from('client_rates').upsert({ client_id: clientId, budget: Number(budget), updated_at: new Date().toISOString() }));
     },
+    async paidImports() {
+      const { data, error } = await sb.from('pending_imports').select('client_id, n').eq('client_paid', true).eq('done', false);
+      return error ? [] : data || [];
+    },
     async videos() { return must(await sb.from('videos').select('*').order('post_date', { ascending: true }).limit(5000)); },
     async pool() { return must(await sb.rpc('get_pool')); },
     async assignments() { return must(await sb.from('assignments').select('*').limit(5000)); },

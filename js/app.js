@@ -105,7 +105,12 @@ async function loadAll() {
   if (!S.me) return;
   const [settings, clients, videos, assignments, pool] = await Promise.all([api.settings(), api.clients(), api.videos(), api.assignments(), api.pool()]);
   Object.assign(S, { settings, clients, videos, assignments, pool });
-  if (isAdmin()) { const [rates, editors] = await Promise.all([api.rates(), api.editors()]); S.rates = rates; S.editors = editors; }
+  if (isAdmin()) {
+    const [rates, editors, paid] = await Promise.all([api.rates(), api.editors(), api.paidImports ? api.paidImports() : []]);
+    S.rates = rates; S.editors = editors;
+    // Sheet videos the client already paid for, waiting for their editor's login to exist.
+    S.paidKeys = new Set((paid || []).map((p) => `${p.client_id}#${p.n}`));
+  }
 }
 async function refresh() { await loadAll(); render(); const id = $('#drawer')?.dataset?.video; if (id) openVideo(id); }
 
@@ -311,7 +316,16 @@ function leaderboard(month) {
 }
 
 function dashboardView() {
-  const inMonth = S.assignments.filter((a) => monthOf(a) === S.month);
+  // Income counts only what the client still has to pay: videos already paid for are left out.
+  const paidKeys = S.paidKeys || new Set();
+  const isPaidVideo = (v) => !!v && paidKeys.has(`${v.client_id}#${v.n}`);
+  const claimedInMonth = S.assignments.filter((a) => monthOf(a) === S.month && !a.client_paid && !isPaidVideo(videoById(a.video_id)));
+  // Videos the client has handed over (raw files uploaded) that nobody has claimed yet still count as income.
+  // Their editor cost is estimated at the current editor pay.
+  const readyPool = S.pool
+    .filter((v) => (v.raw_links || []).length && (v.post_date || '').slice(0, 7) === S.month && videoById(v.id) && !isPaidVideo(videoById(v.id)))
+    .map((v) => ({ video_id: v.id, pay: null, late: false, status: 'pool' }));
+  const inMonth = [...claimedInMonth, ...readyPool];
   const st = stats(inMonth);
   const delivered = stats(inMonth.filter((a) => a.status === 'approved'));
   const review = S.assignments.filter((a) => a.status === 'submitted');
@@ -325,7 +339,7 @@ function dashboardView() {
   return `
     ${header('Dashboard', `Hi ${esc(S.me.display_name)}. Here's ${monthLabel(S.month)} at a glance.`, monthPicker())}
     <div class="kpis">
-      <div class="kpi"><span>Client income</span><b>${money(st.inc)}</b><small>${st.n} videos in work this month</small></div>
+      <div class="kpi"><span>Client income</span><b>${money(st.inc)}</b><small>${claimedInMonth.length} with editors + ${readyPool.length} ready for first draft</small></div>
       <div class="kpi"><span>Editor cost</span><b>${S.settings.editor_pay == null ? '—' : money(st.cost)}</b><small>${S.settings.editor_pay == null ? 'Set editor pay in Settings' : 'after late cuts'}</small></div>
       <div class="kpi hl"><span>Profit</span><b>${S.settings.editor_pay == null ? '—' : money(st.profit)}</b><small>${S.settings.editor_pay == null ? 'Needs editor pay' : `${money(delivered.profit)} from approved videos`}</small></div>
       <div class="kpi"><span>In the pool</span><b>${S.pool.length}</b><small>waiting for an editor</small></div>
