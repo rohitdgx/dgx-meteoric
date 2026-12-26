@@ -333,3 +333,17 @@ p.warn.small { margin: 0 0 8px; }
 .group-head .muted { font-size: 13px; font-weight: 500; }
 .client-group.open .table-wrap { margin: 0 18px 18px; }
 .group-tools { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: -6px; }
+
+/* Invoice: already paid vs remaining */
+.inv-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+.inv-summary > div { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; }
+.inv-summary span { font-size: 12px; color: var(--muted); }
+.inv-summary b { font-size: 22px; }
+.inv-summary small { color: var(--muted); }
+.inv-summary .due { border-color: var(--yellow); }
+.inv-summary .due b { color: var(--yellow); }
+.paid-list { margin: 0 0 12px; }
+.paid-list summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.paid-list ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.check.inline { display: inline-flex; margin-left: 8px; font-size: 12px; }
+@media print { .inv-summary .due b { color: #000; } .paid-list { display: none; } }

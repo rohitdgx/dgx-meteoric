@@ -272,18 +272,26 @@ function invoiceLines(editorId, month) {
 function invoiceView(editorId, editorSelf = false) {
   const ed = editorSelf ? S.me : S.editors.find((e) => e.id === editorId);
   if (!ed) return empty('Pick an editor.');
-  const lines = invoiceLines(editorId, S.month);
+  const all = invoiceLines(editorId, S.month);
+  // Videos already paid are left off the bill; only their total is shown.
+  const paidLines = all.filter(({ a }) => a.editor_paid);
+  const lines = all.filter(({ a }) => !a.editor_paid);
   const payUnset = S.settings.editor_pay == null && lines.some(({ a }) => a.pay == null);
   const total = lines.reduce((s, { a }) => s + (finalPay(a) || 0), 0);
-  const paid = lines.filter(({ a }) => a.editor_paid).reduce((s, { a }) => s + (finalPay(a) || 0), 0);
+  const paid = paidLines.reduce((s, { a }) => s + (finalPay(a) || 0), 0);
   const cuts = lines.reduce((s, { a }) => s + lateCut(a), 0);
   return `
     ${editorSelf ? header('My invoice', 'Every video you claim is added here automatically, under its posting month.', monthPicker() + `<button class="btn" data-action="print">Print / Save PDF</button>`) : ''}
     <div class="invoice">
       <div class="inv-head">
         <div class="inv-brand">${LOGO}<div><b>DGX || Meteoric Boost</b><span>Editor invoice</span></div></div>
-        <div class="inv-meta"><div><span>Editor</span><b>${esc(ed.display_name)}</b></div><div><span>Month</span><b>${monthLabel(S.month)}</b></div><div><span>Videos</span><b>${lines.length}</b></div></div>
+        <div class="inv-meta"><div><span>Editor</span><b>${esc(ed.display_name)}</b></div><div><span>Month</span><b>${monthLabel(S.month)}</b></div><div><span>Videos due</span><b>${lines.length}</b></div></div>
       </div>
+      <div class="inv-summary">
+        <div><span>Already paid</span><b>${money(paid)}</b><small>${paidLines.length} video${paidLines.length === 1 ? '' : 's'}</small></div>
+        <div class="due"><span>Remaining to pay</span><b>${money(total)}</b><small>${lines.length} video${lines.length === 1 ? '' : 's'}</small></div>
+      </div>
+      ${paidLines.length ? `<details class="paid-list"><summary>See the ${paidLines.length} paid video${paidLines.length === 1 ? '' : 's'}</summary><ul>${paidLines.map(({ a, v }) => `<li>${esc(fmtDate(v.post_date))} · ${esc(shortClient(v.client_id))} · ${vLabel(v)} ${esc(cleanTitle(v.title))} <b>${money(finalPay(a))}</b>${isAdmin() ? ` <label class="check inline"><input type="checkbox" data-action="flag" data-field="editor_paid" data-id="${esc(a.id)}" checked> Paid</label>` : ''}</li>`).join('')}</ul></details>` : ''}
       ${payUnset ? `<div class="notes calm">Editor pay per video hasn't been set yet, so amounts show as “—”. They'll fill in automatically once an admin sets it.</div>` : ''}
       ${lines.length ? `
       <table class="table inv-table">
@@ -296,10 +304,9 @@ function invoiceView(editorId, editorSelf = false) {
       </table>
       <div class="inv-total">
         ${cuts ? `<div><span>Late cuts</span><b class="neg">−${money(cuts)}</b></div>` : ''}
-        <div><span>Total</span><b>${money(total)}</b></div>
-        <div><span>Paid</span><b>${money(paid)}</b></div>
-        <div class="grand"><span>DUE</span><b>${money(total - paid)}</b></div>
-      </div>` : empty('No videos claimed for this month.')}
+        <div><span>Already paid (not on this bill)</span><b>${money(paid)}</b></div>
+        <div class="grand"><span>REMAINING</span><b>${money(total)}</b></div>
+      </div>` : empty(paidLines.length ? 'Everything for this month is paid.' : 'No videos claimed for this month.')}
       <p class="inv-foot">The first draft is due ${S.settings.claim_hours || 24} hours after claiming. A late first draft takes a ${S.settings.late_cut_pct || 10}% cut on that video.</p>
     </div>`;
 }
@@ -863,7 +870,7 @@ setInterval(() => {
 (async function start() {
   try {
     if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-      const { createLive } = await import('./data-supabase.js?v=1798303647');
+      const { createLive } = await import('./data-supabase.js?v=1798304685');
       api = await createLive(cfg);
     } else {
       const { demo } = await import('./data-demo.js');
