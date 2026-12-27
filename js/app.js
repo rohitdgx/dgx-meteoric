@@ -126,10 +126,15 @@ const LOGO = `<svg viewBox="0 0 100 100" class="logo" aria-hidden="true"><circle
 
 function navItems() {
   const review = S.assignments.filter((a) => a.status === 'submitted').length;
-  if (isAdmin()) return [
-    ['dashboard', 'Dashboard'], ['review', 'Review', review], ['videos', 'All videos'],
-    ['clients', 'Clients'], ['editors', 'Editors'], ['invoices', 'Invoices'], ['settings', 'Settings'],
-  ];
+  if (isAdmin()) {
+    const myOpen = S.assignments.filter((a) => a.editor_id === S.me.id && ['claimed', 'changes'].includes(a.status)).length;
+    const hasWork = S.assignments.some((a) => a.editor_id === S.me.id);
+    return [
+      ['dashboard', 'Dashboard'], ['review', 'Review', review], ['videos', 'All videos'],
+      ...(hasWork ? [['my', 'My videos', myOpen]] : []),
+      ['clients', 'Clients'], ['editors', 'Editors'], ['invoices', 'Invoices'], ['settings', 'Settings'],
+    ];
+  }
   const mine = S.assignments.filter((a) => ['claimed', 'changes'].includes(a.status)).length;
   return [['pool', 'Topic pool', S.pool.length], ['my', 'My videos', mine], ['invoice', 'My invoice']];
 }
@@ -146,7 +151,7 @@ function render() {
   const { page, arg } = route();
   const views = isAdmin()
     ? { dashboard: dashboardView, review: reviewView, pool: poolView, videos: videosView, clients: clientsView, client: () => clientView(arg),
-        editors: editorsView, editor: () => editorView(arg), invoices: invoicesView, settings: settingsView }
+        editors: editorsView, editor: () => editorView(arg), invoices: invoicesView, settings: settingsView, my: myView }
     : { pool: poolView, my: myView, invoice: () => invoiceView(S.me.id, true) };
   const view = views[page] || views[isAdmin() ? 'dashboard' : 'pool'];
   const current = page === 'client' ? 'clients' : page === 'editor' ? 'editors' : page;
@@ -319,7 +324,7 @@ function stats(list) {
 }
 
 function leaderboard(month) {
-  const rows = S.editors.filter((e) => e.role === 'editor').map((e) => {
+  const rows = S.editors.filter((e) => e.role === 'editor' || S.assignments.some((a) => a.editor_id === e.id)).map((e) => {
     const mine = S.assignments.filter((a) => a.editor_id === e.id && (!month || monthOf(a) === month));
     const firsts = mine.filter((a) => a.first_submitted_at && a.due_at);
     const ontime = firsts.filter((a) => !a.late).length;
@@ -452,7 +457,7 @@ function videosView() {
       <select data-filter="client"><option value="">All clients</option>${S.clients.filter((c) => !c.archived).map((c) => `<option value="${esc(c.id)}" ${f.client === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       ${tab === 'assigned' ? `
       <select data-filter="status"><option value="">Any status</option>${['claimed', 'submitted', 'with_client', 'changes', 'approved', 'overdue'].map((k) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${k === 'overdue' ? 'Overdue' : STATUS[k][0]}</option>`).join('')}</select>
-      <select data-filter="editor"><option value="">Any editor</option>${S.editors.filter((e) => e.role === 'editor').map((e) => `<option value="${esc(e.id)}" ${f.editor === e.id ? 'selected' : ''}>${esc(e.display_name)}</option>`).join('')}</select>` : `
+      <select data-filter="editor"><option value="">Any editor</option>${S.editors.filter((e) => e.role === 'editor' || S.assignments.some((a) => a.editor_id === e.id)).map((e) => `<option value="${esc(e.id)}" ${f.editor === e.id ? 'selected' : ''}>${esc(e.display_name)}</option>`).join('')}</select>` : `
       <select data-filter="raw"><option value="">Raw files: any</option><option value="yes" ${f.raw === 'yes' ? 'selected' : ''}>Raw files ready</option><option value="no" ${f.raw === 'no' ? 'selected' : ''}>No raw files</option></select>`}
       <label class="check"><input type="checkbox" data-filter="month" ${f.month ? 'checked' : ''}> Only ${monthLabel(S.month)}</label>
       <input data-filter="q" type="search" placeholder="Search" value="${esc(f.q || '')}">
@@ -679,7 +684,7 @@ async function openVideo(id) {
     </div>
 
     ${inPool && !isAdmin() ? `<div class="claim-box"><p>First draft due ${S.settings.claim_hours || 24} hours after you claim. Late = ${S.settings.late_cut_pct || 10}% less pay. <b>You can't hand it back once claimed.</b></p>${(v.raw_links || []).length ? `<button class="btn primary wide" data-action="claim" data-id="${esc(id)}">Claim this video</button>` : `<button class="btn wide" disabled>Waiting for footage</button>`}</div>` : ''}
-    ${!a && isAdmin() ? `<div class="claim-box">${(v.raw_links || []).length ? '' : '<p class="warn small">No raw files yet. Add them below before assigning, or assign now and send them yourself.</p>'}<div class="row"><select id="assign-to"><option value="">Assign to an editor…</option>${S.editors.filter((e) => e.active && e.role === 'editor').map((e) => `<option value="${esc(e.id)}">${esc(e.display_name)}</option>`).join('')}</select><button class="btn primary" data-action="assign" data-id="${esc(id)}">Assign</button></div></div>` : ''}
+    ${!a && isAdmin() ? `<div class="claim-box">${(v.raw_links || []).length ? '' : '<p class="warn small">No raw files yet. Add them below before assigning, or assign now and send them yourself.</p>'}<div class="row"><select id="assign-to"><option value="">Assign to an editor…</option>${S.editors.filter((e) => e.active).sort((a, b) => (a.role === 'admin') - (b.role === 'admin') || a.display_name.localeCompare(b.display_name)).map((e) => `<option value="${esc(e.id)}">${esc(e.display_name)}${e.role === 'admin' ? ' (admin)' : ''}</option>`).join('')}</select><button class="btn primary" data-action="assign" data-id="${esc(id)}">Assign</button></div></div>` : ''}
 
     ${a && a.status === 'changes' && a.latest_notes ? `<div class="notes"><b>Changes from client</b><p>${esc(a.latest_notes)}</p></div>` : ''}
     ${mine && ['claimed', 'changes'].includes(a.status) ? `
@@ -870,7 +875,7 @@ setInterval(() => {
 (async function start() {
   try {
     if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) {
-      const { createLive } = await import('./data-supabase.js?v=1798304685');
+      const { createLive } = await import('./data-supabase.js?v=1798349271');
       api = await createLive(cfg);
     } else {
       const { demo } = await import('./data-demo.js');
